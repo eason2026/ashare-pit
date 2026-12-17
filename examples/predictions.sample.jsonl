@@ -1,0 +1,3 @@
+{"company": "600519.SH", "period": "2025Q4", "metric": "revenue", "pred": 17000000.0, "consensus": 18120300.0, "actual": 16883810.0, "sigma": 0.02, "kind": "ratio"}
+{"company": "600519.SH", "period": "2025Q4", "metric": "net_profit", "pred": 8300000.0, "consensus": 8950000.0, "actual": 8232007.0, "sigma": 0.03, "kind": "ratio"}
+{"company": "000858.SZ", "period": "2025Q4", "metric": "revenue", "pred": 8.1e6, "consensus": 8.0e6, "actual": 8.2e6, "sigma": 0.05, "kind": "ratio"}
