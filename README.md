@@ -1,67 +1,65 @@
-# ashare-pit (point-in-time A-share consensus + earnings surprise — open-source tool)
+# ashare-pit（A 股版点对点一致预期 + 财报惊喜，开源工具）
 
-**English** | [中文](README.zh.md)
+**一句话**：把 Tushare `report_rc` 里**逐家券商、带报告日期**的盈利预测，做成**截至某日（PIT）的一致预期**，并照 Samaya 财报预测评测**附录 C** 的口径算财报 surprise、偏差修正、σ 与打分指标。**不含任何数据**，只发代码；token 自备。
 
-**In one sentence**: turn the Tushare `report_rc` broker-by-broker, report-dated earnings forecasts into **point-in-time (PIT) consensus as of any date**, and compute earnings surprises, bias correction, sigma and scoring metrics following the **Appendix C** definitions of the Samaya earnings-forecast evaluation. **No data is shipped** — code only; bring your own token.
+> Samaya 的评测协议（2026-10-08）用美股 I/B/E/S 类一致预期；A 股没有开放的点对点一致预期实现。本工具把 `report_rc` 做成可复算的 PIT 序列，口径逐条对应附录 C，A 股的结构差异写进「限制」。
 
-> Samaya's evaluation protocol (2026-10-08) uses I/B/E/S-style US consensus. There is no open point-in-time consensus implementation for A-shares. This tool turns `report_rc` into a recomputable PIT series, maps each rule to Appendix C, and documents the A-share structural differences under "Limitations".
-
-## Install
+## 安装
 
 ```bash
 pip install -e .
-# or run python -m ashare_pit ...
+# 或直接 python -m ashare_pit ...
 ```
 
-Dependencies: `pandas`, `requests` (does not depend on the tushare SDK).
+依赖：`pandas`、`requests`（不依赖 tushare SDK）。
 
-Token lookup order: `--token-file` → env `TUSHARE_TOKEN` → `TUSHARE_TOKEN_FILE` → `~/.ashare_pit_token`.
-**Never committed.**
+Token 解析顺序：`--token-file` → 环境变量 `TUSHARE_TOKEN` → `TUSHARE_TOKEN_FILE` → `~/.ashare_pit_token`。
+**不写入仓库**。
 
-## Usage
+## 用法
 
 ```bash
-# 1) consensus visible on a prediction date (as of): latest report per broker, then median
+# 1) 某只票在某个预测日（as of）看到的一致预期（按机构取最新，再取中位）
 ashare-pit consensus --code 600519.SH --asof 2026-04-10 --quarter 2025Q4
 
-# 2) yearly surprise history: T-5-session consensus vs actual, plus express/forecast flag
+# 2) 逐年 surprise 历史：T-5 交易日的 consensus vs 实际，以及是否已发预告/快报
 ashare-pit history --code 600519.SH --years 2021-2025
 
-# 3) Appendix-C metrics over a predictions file (optional baseline for paired cluster bootstrap)
+# 3) 对一组预测算附录 C 指标（可带 baseline 做配对 cluster bootstrap）
 ashare-pit score --pred examples/predictions.sample.jsonl
 ```
 
-`--json` prints machine-readable output; `--cache-dir` sets the raw snapshot cache (default `~/.ashare_pit/cache`, one content-addressed JSON per request, never overwritten).
+`--json` 输出机器可读结果；`--cache-dir` 指定原始快照缓存（默认 `~/.ashare_pit/cache`，每个请求一个内容寻址 JSON，不覆盖）。
 
-### Predictions file (JSONL)
+### 预测文件格式（JSONL）
 
 ```json
 {"company": "600519.SH", "period": "2025Q4", "metric": "revenue", "pred": 17000000.0,
  "consensus": 18120300.0, "actual": 16883810.0, "sigma": 0.02, "kind": "ratio"}
 ```
 
-- Amounts are in CNY 10k (same unit as `op_rt`/`np` in `report_rc`); `kind` defaults to `ratio` (relative surprise); `diff` is for margin / difference metrics.
-- Scoring follows Appendix C: `error = mean(min(|pred−actual|/(scale·σ), 10))`, `scale = |actual|` (ratio) or 1 (diff); `hit` by sign relative to consensus; `surprise_correlation` is Spearman(ẑ, z) with `z = (y−r)/(kσ)`, `k=|r|` (ratio) or 1 (diff), both clipped at ±10.
+- 金额单位：万元（与 `report_rc` 的 `op_rt`/`np` 一致）；`kind` 默认 `ratio`（相对 surprise）；`diff` 用于毛利率/差值类。
+- 打分照附录 C：`error = mean(min(|pred−actual|/(scale·σ), 10))`，`scale = |actual|`（ratio）或 1（diff）；`hit` 按相对 consensus 的符号；`surprise_correlation` 为 Spearman(ẑ, z)，`z = (y−r)/(kσ)`、`k=|r|`（ratio）或 1（diff），两端 clip ±10。
 
-## Caliber source and differences
+## 口径来源与差异
 
-- Source: Samaya AI research blog **Frontier AI models outperform human experts on earnings prediction** (2026-10-08), Appendix C.
-- A-share adaptation (three measured differences, 2026-12-17):
-  1. **Consensus is annual, not quarterly** (Wuliangye 2026H2: 26 annual rows vs 3 quarterly; CATL 75 vs 2) → the unit is the annual `2025Q4`;
-  2. **Coverage is thin** (3-week window in Nov 2026: 1,407 stocks with any forecast; ≥8 brokers 37, ≥5 138, ≥3 412) → relax the coverage threshold to ≥3–5 brokers;
-  3. **Pre-announcements leak the surprise** (FY2025 express reports: 1,149 firms ≈ 20%) → `history` checks `express`/`forecast` by default and sets a `pre_released` flag.
-- `report_rc`'s `np` is the broker's net profit forecast; this tool compares it with `income.n_income_attr_p` (attributable to parent) — confirm the caliber yourself (see Limitations).
+- 源：Samaya AI 研究博客 **Frontier AI models outperform human experts on earnings prediction**（2026-10-08）Appendix C。
+- A 股改造（三条实测差异，2026-12-17）：
+  1. **一致预期是年度不是季度**（五粮液 2026H2：年度 26 条 vs 季度 3 条；宁德时代 75 vs 2）→ 预测单元用年度 `2025Q4`；
+  2. **覆盖窄**（2026-11 连续 3 周：有预测 1,407 只；≥8 家 37、≥5 家 138、≥3 家 412）→ 覆盖门槛放宽到 ≥3–5 家；
+  3. **业绩预告/快报提前说掉**（FY2025 快报 1,149 只≈20%）→ `history` 默认检查 `express`/`forecast` 并给 `pre_released` 标记。
+- `report_rc` 的 `np` 是券商预测的净利润，本工具与 `income.n_income_attr_p`（归母）对比；口径差异请自行确认（见「限制」）。
 
-## Limitations (read before use)
+## 限制（先看再用）
 
-- Only **annual** consensus is usable; quarterly consensus is far too thin for quarterly surprise scoring;
-- `report_rc` coverage depends on the broker reports Tushare has captured — **not exhaustive**; `n_orgs` understates coverage;
-- `report_rc` mixes **very old reports** (`report_date` up to 2–3 years back) and **rows in old reports whose `quarter` points to a future year with all values NaN**: therefore (a) all-NaN brokers are not counted in `n_orgs`, (b) the CLI defaults to `--max-age-days 365` and drops stale forecasts (pass `0` to disable);
-- `income` may contain restatements: `ann_date_first` is used as the disclosure date, values come from the latest row (documented in fields); `income` is in **CNY**, converted to **CNY 10k** here to align with `report_rc`;
-- There is no cross-sectional sigma-floor command: `apply_sigma_floor` is a helper and you pass the panel median sigma yourself;
-- The token is governed by Tushare's terms: **do not redistribute raw data**; never commit the cache directory.
+- 只有**年度**一致预期可用；季度一致预期极薄，不支持季度 surprise 打分；
+- `report_rc` 覆盖取决于 Tushare 抓到的券商报告，**不是全量**；`n_orgs` 会低估覆盖；
+- `report_rc` 里混着**很老的报告**（`report_date` 可达两三年前）以及**旧报告里 `quarter` 指向未来年度、值全为 NaN 的行**：因此 (a) 全 NaN 的机构不计入 `n_orgs`，(b) CLI 默认 `--max-age-days 365` 丢掉超过一年的旧预测（传 `0` 关闭）；
+- `income` 可能含重述：`ann_date_first` 作披露日、取最新一版数值（已在字段注明）；`income` 单位为**元**，本工具已统一换算为**万元**以对齐 `report_rc`；
+- 没有 σ 的横截面 floor 计算命令：`apply_sigma_floor` 是工具函数，需要你自己传入 panel 的 σ 中位数；
+- token 受 Tushare 服务条款约束：**不要分发原始数据**，缓存目录请勿入库/不要随 repo 发。
 
-## Example output (measured 2026-12-17, `600519.SH`, `--years 2021-2025`)
+## 示例输出（2026-12-17 实测，`600519.SH`，`--years 2021-2025`）
 
 ```
       year    ann_date        asof        orgs    cons_rev     act_rev       s_rev     cons_np      act_np        s_np     pre_rel
@@ -70,14 +68,14 @@ ashare-pit score --pred examples/predictions.sample.jsonl
   2025    20260417    20260410    57  18,295,000  16,883,810     -0.0771   9,054,900   8,232,007     -0.0909    False
 ```
 
-`pre_rel=True` comes from `forecast` (earnings pre-announcement, e.g. 2025-01-13) — the surprise in those years was already disclosed by the company; exclude them in an evaluation.
+`pre_rel=True` 来自 `forecast`（业绩预告，如 2025-01-13）——这些年份的 surprise 已被公司自己提前说掉，做评测要剔掉。
 
-## Development and tests
+## 开发与测试
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-## License
+## 许可
 
-MIT (code only; no data in this repository).
+MIT（仅代码；数据不在本仓库）。
